@@ -5,8 +5,42 @@ import { ENV_VARS, API_RESPONSE } from '../../constants';
 
 // Validate request body schema
 const requestSchema = z.object({
-  content: z.string().min(1, "Resume content is required")
+  content: z.string().trim().min(1, "Resume content is required")
 });
+
+// Validate the LLM response shape so malformed output never reaches the client.
+const parsedResumeSchema = z.object({
+  summary: z.string(),
+  education: z.array(z.object({
+    institution: z.string(),
+    degree: z.string(),
+    field: z.string(),
+    dates: z.string(),
+    gpa: z.string().optional(),
+  })),
+  experience: z.array(z.object({
+    company: z.string(),
+    position: z.string(),
+    dates: z.string(),
+    responsibilities: z.array(z.string()),
+  })),
+  skills: z.object({
+    technical: z.array(z.string()),
+    soft: z.array(z.string()),
+  }),
+  projects: z.array(z.object({
+    name: z.string(),
+    description: z.string(),
+    technologies: z.array(z.string()),
+  })),
+});
+
+/** Gemini often wraps JSON in markdown fences; strip them before parsing. */
+function extractJson(text: string): unknown {
+  const trimmed = text.trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
+  return JSON.parse(fenced ? fenced[1] : trimmed);
+}
 
 interface Education {
   institution: string;
@@ -48,7 +82,19 @@ const model = genAI.getGenerativeModel({ model: 'gemini-3.8-flash' });
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     // Parse and validate request body
-    const body = await request.json();
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        {
+          status: API_RESPONSE.ERROR,
+          error: 'Invalid request data',
+          details: [{ path: 'body', message: 'Request body must be valid JSON' }],
+        },
+        { status: 400 }
+      );
+    }
     const validatedData = requestSchema.safeParse(body);
 
     if (!validatedData.success) {
@@ -108,7 +154,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     const result = await model.generateContent(prompt);
     const response = await result.response;
-    const parsed: ParsedResume = JSON.parse(response.text());
+    const parsed: ParsedResume = parsedResumeSchema.parse(extractJson(response.text()));
 
     return NextResponse.json({
       status: API_RESPONSE.SUCCESS,
