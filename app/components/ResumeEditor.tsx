@@ -2,6 +2,7 @@ import React, { useState, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { FiEdit2, FiTrash2, FiPlus } from 'react-icons/fi';
 import { SECTION_TYPES, SectionType } from '../constants';
+import AIResumeEditor from './AIResumeEditor';
 
 interface Section {
   id: string;
@@ -114,6 +115,15 @@ const ResumeEditor: React.FC<ResumeEditorProps> = ({ sections, onUpdate, onAdd, 
             }}
             placeholder={`Enter your ${section.title} here...`}
           />
+          {activeSection?.id === section.id && (
+            <div style={{ marginTop: '16px' }}>
+              <AIResumeEditor
+                section={section.title}
+                content={section.content}
+                onUpdate={(content) => handleContentChange(section, content)}
+              />
+            </div>
+          )}
         </motion.div>
       ))}
 
